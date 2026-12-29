@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<title>Vehicle Log</title>
+<style>
+:root{--bg:#111418;--panel:#1b2026;--line:#2c333b;--ink:#eef1f4;--dim:#9aa4ae;--acc:#ffcc00;--ok:#3ecf8e;--bad:#ff4d4f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:48px;border:0;border-radius:12px;padding:0 18px;font-weight:600;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45}
+.pri{background:var(--acc);color:#111}
+.sec{background:var(--panel);border:1px solid var(--line)}
+.danger{background:var(--bad);color:#fff}
+a{color:var(--acc)}
+h1,h2,h3{line-height:1.15;margin:0}
+.hide{display:none!important}
+.wrap{max-width:640px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom))}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--dim);font-size:14px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:rgba(0,0,0,.55);font-size:14px;font-weight:600}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--acc)}
+label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
+input[type=text],input[type=url],input[type=password],input[type=number],textarea{width:100%;min-height:46px;background:#0c0f12;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px}
+textarea{min-height:140px;font:12px/1.4 ui-monospace,Menlo,monospace}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.switch input{width:26px;height:26px;accent-color:var(--acc)}
+ol{padding-left:20px;margin:8px 0}
+ol li{margin:8px 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============ HOME ============ -->
+<style>
+.hero{display:flex;align-items:center;gap:14px;margin-top:6px}
+.plate{flex:none;width:86px;height:46px;border-radius:8px;background:#f4f4f0;color:#1a2a5a;border:3px solid #1a2a5a;display:grid;place-items:center;font:800 18px/1 ui-monospace,Menlo,monospace;letter-spacing:1px}
+.big{width:100%;min-height:72px;font-size:22px;border-radius:16px;margin-top:18px}
+.stat{font-size:34px;font-weight:800;line-height:1}
+</style>
+<section id="home" class="wrap">
+  <div class="hero">
+    <div class="plate" aria-hidden="true">LOG·1</div>
+    <div>
+      <h1>Vehicle Log</h1>
+      <div class="muted">Plates, make, model and color, saved to your Google Sheet.</div>
+    </div>
+  </div>
+
+  <div id="setupNag" class="card hide">
+    <strong>Finish setup first.</strong>
+    <div class="muted">Connect the app to your Google account so it has somewhere to save trips.</div>
+    <button class="pri" style="margin-top:10px" data-go="setup">Open setup</button>
+  </div>
+
+  <button id="startBtn" class="pri big">Start trip</button>
+
+  <div id="pendingCard" class="card hide">
+    <div class="row" style="justify-content:space-between">
+      <div><div class="stat" id="pendingCount">0</div><div class="muted">vehicles waiting to upload</div></div>
+      <button id="uploadBtn" class="pri">Upload now</button>
+    </div>
+    <div class="muted" id="pendingNote" style="margin-top:8px">Saved on this phone. They'll upload when you have signal.</div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div><span class="dot" id="connDot" style="display:inline-block"></span> <span id="connText">Not connected</span></div>
+      <a id="sheetLink" class="hide" href="#" target="_blank" rel="noopener">Open sheet</a>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="sec" data-go="setup">Setup &amp; settings</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Before you drive</h3>
+    <ol class="muted">
+      <li>Mount the phone <b>sideways (landscape)</b>, camera facing forward, low on the windshield or on a vent.</li>
+      <li>Plug in a charger. The screen stays on for the whole trip.</li>
+      <li>Keep the app open. Switching apps or locking the screen pauses the camera.</li>
+      <li>Check your state's rules on windshield mounts.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ TRIP ============ -->
+<style>
+#trip{position:fixed;inset:0;background:#000;display:flex;flex-direction:column}
+#stage{position:relative;flex:1;overflow:hidden}
+#stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.topbar{position:absolute;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;display:flex;gap:8px;flex-wrap:wrap;background:linear-gradient(#000a,#0000)}
+.bottombar{padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#0b0d10;display:flex;gap:10px;align-items:center}
+#thumbs{flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+#thumbs img{height:52px;width:auto;border-radius:6px;border:2px solid var(--acc);flex:none}
+#endBtn{min-width:120px;min-height:56px;font-size:18px}
+.zoom{position:absolute;right:12px;bottom:12px;display:flex;align-items:center;gap:8px;background:#000a;border-radius:12px;padding:6px 10px}
+.zoom input{width:140px;accent-color:var(--acc)}
+#tripMsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#000c;padding:14px 18px;border-radius:12px;text-align:center;max-width:86%}
+</style>
+<section id="trip" class="hide" aria-label="Trip in progress">
+  <div id="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="overlay"></canvas>
+    <div class="topbar">
+      <span class="chip">● <span id="timer">0:00</span></span>
+      <span class="chip"><span id="savedCount">0</span>&nbsp;vehicles</span>
+      <span class="chip"><span class="dot" id="gpsDot"></span><span id="gpsText">GPS…</span></span>
+      <span class="chip hide" id="fpsChip"></span>
+    </div>
+    <div class="zoom hide" id="zoomBox"><span class="muted">Zoom</span><input id="zoom" type="range" min="1" max="1" step="0.1" value="1" aria-label="Camera zoom"></div>
+    <div id="tripMsg">Starting camera…</div>
+  </div>
+  <div class="bottombar">
+    <div id="thumbs" aria-label="Recently saved vehicles"></div>
+    <button id="endBtn" class="danger">End trip</button>
+  </div>
+</section>
+
+<!-- ============ UPLOAD ============ -->
+<style>
+.bar{height:14px;border-radius:99px;background:#0c0f12;border:1px solid var(--line);overflow:hidden;margin-top:12px}
+.bar>i{display:block;height:100%;width:0;background:var(--acc)}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.sum div{background:#0c0f12;border-radius:12px;padding:10px;text-align:center}
+</style>
+<section id="upload" class="wrap hide">
+  <h2 id="upTitle">Saving trip to your sheet…</h2>
+  <div class="muted" id="upSub">Reading plates and identifying vehicles. Keep the app open.</div>
+  <div class="bar"><i id="upBar"></i></div>
+  <div class="muted" id="upCount" style="margin-top:6px"></div>
+  <div class="sum">
+    <div><div class="stat" id="sumLogged">0</div><div class="muted">logged</div></div>
+    <div><div class="stat" id="sumDup">0</div><div class="muted">repeats skipped</div></div>
+    <div><div class="stat" id="sumUnread">0</div><div class="muted">plate unreadable</div></div>
+  </div>
+  <div class="card hide" id="upErr" style="border-color:var(--bad)"></div>
+  <div class="row" style="margin-top:18px">
+    <a id="upSheet" class="hide" href="#" target="_blank" rel="noopener"><button class="pri" tabindex="-1">Open sheet</button></a>
+    <button class="sec hide" id="upRetry">Try again</button>
+    <button class="sec" id="upDone">Done</button>
+  </div>
+</section>
+
+<!-- ============ SETUP ============ -->
+<style>
+.step{display:flex;gap:12px;margin-top:16px}
+.num{flex:none;width:30px;height:30px;border-radius:50%;background:var(--acc);color:#111;display:grid;place-items:center;font-weight:800}
+</style>
+<section id="setup" class="wrap hide">
+  <div class="row" style="justify-content:space-between">
+    <h2>Setup &amp; settings</h2>
+    <button class="sec" data-go="home">Back</button>
+  </div>
+
+  <div class="card">
+    <h3>Connect your Google account</h3>
+    <p class="muted">A small script in your own Google account receives each trip, asks Gemini to read the photos, and writes the rows. Nothing goes through anyone else's server.</p>
+
+    <div class="step"><div class="num">1</div><div>
+      <b>Get a Gemini API key.</b> Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, sign in, tap <i>Create API key</i>, and copy it.
+    </div></div>
+
+    <div class="step"><div class="num">2</div><div>
+      <b>Copy the backend code.</b>
+      <div class="row" style="margin-top:8px"><button class="pri" id="copyCode">Copy code</button><button class="sec" id="showCode">Show code</button></div>
+      <textarea id="codeBox" class="hide" readonly aria-label="Backend code"></textarea>
+    </div></div>
+
+    <div class="step"><div class="num">3</div><div>
+      <b>Create the script.</b> In Chrome, open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> (tap ⋮ → <i>Desktop site</i> if the editor looks cramped). Delete what's there and paste the code. At the top, paste your Gemini key and make up a passphrase. Tap the save icon.
+    </div></div>
+
+    <div class="step"><div class="num">4</div><div>
+      <b>Allow access.</b> Pick <i>authorize</i> in the function menu and tap <i>Run</i>. Choose your Google account. If you see "Google hasn't verified this app", tap <i>Advanced</i> → <i>Go to project</i>. That warning appears because it's your own private script.
+    </div></div>
+
+    <div class="step"><div class="num">5</div><div>
+      <b>Publish it.</b> <i>Deploy</i> → <i>New deployment</i> → gear icon → <i>Web app</i>. Set <i>Execute as: Me</i> and <i>Who has access: Anyone</i>. Tap <i>Deploy</i> and copy the <i>Web app URL</i>.
+    </div></div>
+
+    <div class="step"><div class="num">6</div><div style="flex:1">
+      <b>Paste it here and test.</b>
+      <label for="url">Web app URL</label>
+      <input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <label for="token">Passphrase (same as in the script)</label>
+      <input id="token" type="password" autocomplete="off">
+      <div class="row" style="margin-top:12px"><button class="pri" id="testBtn">Save &amp; test</button></div>
+      <div id="testOut" class="muted" style="margin-top:8px"></div>
+    </div></div>
+  </div>
+
+  <div class="card">
+    <h3>Capture settings</h3>
+    <label for="minSize">Smallest vehicle to capture (% of frame width)</label>
+    <input id="minSize" type="number" min="4" max="40" step="1">
+    <div class="muted">Lower catches cars farther away, but distant plates are rarely readable. 10 is a good start.</div>
+    <div class="switch"><span>Log vehicles even when the plate is unreadable</span><input id="logUnreadable" type="checkbox"></div>
+    <div class="switch"><span>Show detection boxes while driving</span><input id="showBoxes" type="checkbox"></div>
+    <div class="row" style="margin-top:14px"><button class="sec" id="saveSettings">Save settings</button><span id="savedNote" class="muted"></span></div>
+  </div>
+
+  <div class="card">
+    <h3>Changing the script later</h3>
+    <p class="muted">After editing the script, use <i>Deploy → Manage deployments → ✎ → Version: New version</i> so the same URL keeps working.</p>
+  </div>
+</section>
+
+<script type="text/plain" id="backendCode">/**
+ * Vehicle Log — Google Apps Script backend
+ * ----------------------------------------
+ * Runs in YOUR Google account. The phone app sends it the vehicle photos
+ * from a trip when you tap End Trip. This script:
+ *   1. asks Gemini to read the plate, make, model and color in each photo,
+ *   2. skips plates already logged on the same trip,
+ *   3. saves each photo to Drive (folder "Vehicle Log Photos", one subfolder per trip),
+ *   4. adds one row per vehicle to the Google Sheet "Vehicle Log".
+ * The Sheet and folder are created automatically the first time it runs.
+ *
+ * SETUP: fill in the two values below, then Deploy > New deployment >
+ * Web app, Execute as "Me", Who has access "Anyone". Copy the Web app URL
+ * into the phone app's Setup screen.
+ */
+
+// 1) Paste your Gemini API key (from https://aistudio.google.com/apikey)
+const GEMINI_API_KEY = 'PASTE-YOUR-GEMINI-API-KEY-HERE';
+
+// 2) Make up a passphrase. Type the same one into the phone app.
+//    It stops anyone else who finds the URL from writing to your sheet.
+const APP_TOKEN = 'CHANGE-ME-to-a-long-passphrase';
+
+// Optional settings
+const GEMINI_MODEL = 'gemini-flash-latest'; // any Gemini model that accepts images
+const SHEET_NAME = 'Vehicle Log';
+const FOLDER_NAME = 'Vehicle Log Photos';
+const LOG_UNREADABLE_DEFAULT = false; // phone app setting overrides this
+
+const HEADERS = [
+  'Date', 'Time', 'Plate', 'Plate state', 'Make', 'Model', 'Color', 'Body type',
+  'Latitude', 'Longitude', 'Map', 'Photo', 'Plate confidence',
+  'Make/model confidence', 'Notes', 'Trip ID'
+];
+const COL = Object.fromEntries(HEADERS.map((h, i) => [h, i]));
+
+/* ---------------- Web app entry points ---------------- */
+
+// GET: connection test from the phone app's Setup screen.
+function doGet(e) {
+  try {
+    checkToken_((e && e.parameter && e.parameter.token) || '');
+    const ss = getSheet_().getParent();
+    return json_({
+      ok: true,
+      sheetUrl: ss.getUrl(),
+      geminiKeySet: GEMINI_API_KEY.indexOf('PASTE-') !== 0
+    });
+  } catch (err) {
+    return json_({ ok: false, error: String(err.message || err) });
+  }
+}
+
+// POST: one batch of vehicles from a trip.
+// Body (sent as text/plain JSON):
+// { token, tripId, logUnreadable, items: [{ id, date, time, lat, lon, acc, label, image }] }
+function doPost(e) {
+  try {
+    const req = JSON.parse(e.postData.contents);
+    checkToken_(req.token || '');
+    return json_(processBatch_(req));
+  } catch (err) {
+    return json_({ ok: false, error: String(err.message || err), retryAfter: err.retryAfter || 0 });
+  }
+}
+
+/* ---------------- Core ---------------- */
+
+function processBatch_(req) {
+  const items = (req.items || []).filter(it => it && it.image);
+  if (!items.length) return { ok: true, results: [] };
+  const tripId = String(req.tripId || 'trip');
+  const logUnreadable = req.logUnreadable === undefined ? LOG_UNREADABLE_DEFAULT : !!req.logUnreadable;
+
+  const vision = identifyVehicles_(items.map(it => it.image));
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sheet = getSheet_();
+    const seen = platesForTrip_(sheet, tripId);
+    const rows = [];
+    const results = [];
+
+    items.forEach((it, i) => {
+      const v = vision[i] || {};
+      const plate = normalizePlate_(v.plate);
+      const readable = plate.length >= 2;
+
+      if (readable && seen.has(plate)) {
+        results.push({ id: it.id, status: 'duplicate', plate: plate });
+        return;
+      }
+      if (!readable && !logUnreadable) {
+        results.push({ id: it.id, status: 'skipped-unreadable' });
+        return;
+      }
+      if (readable) seen.add(plate);
+
+      const photoUrl = savePhoto_(tripId, it, plate);
+      const lat = num_(it.lat), lon = num_(it.lon);
+      const row = new Array(HEADERS.length).fill('');
+      row[COL['Date']] = it.date || '';
+      row[COL['Time']] = it.time || '';
+      row[COL['Plate']] = readable ? plate : 'UNREADABLE';
+      row[COL['Plate state']] = clean_(v.plate_state);
+      row[COL['Make']] = clean_(v.make);
+      row[COL['Model']] = clean_(v.model);
+      row[COL['Color']] = clean_(v.color);
+      row[COL['Body type']] = clean_(v.body_type || it.label);
+      row[COL['Latitude']] = lat === null ? '' : lat;
+      row[COL['Longitude']] = lon === null ? '' : lon;
+      row[COL['Map']] = lat === null || lon === null ? '' :
+        '=HYPERLINK("https://www.google.com/maps?q=' + lat + ',' + lon + '","Map")';
+      row[COL['Photo']] = '=HYPERLINK("' + photoUrl + '","Photo")';
+      row[COL['Plate confidence']] = conf_(v.plate_confidence);
+      row[COL['Make/model confidence']] = conf_(v.vehicle_confidence);
+      row[COL['Notes']] = clean_(v.notes);
+      row[COL['Trip ID']] = tripId;
+      rows.push(row);
+      results.push({ id: it.id, status: 'logged', plate: readable ? plate : '' });
+    });
+
+    if (rows.length) {
+      const start = sheet.getLastRow() + 1;
+      sheet.getRange(start, 1, rows.length, HEADERS.length).setValues(rows);
+    }
+    return { ok: true, logged: rows.length, results: results };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------------- Gemini ---------------- */
+
+function identifyVehicles_(imagesB64) {
+  if (GEMINI_API_KEY.indexOf('PASTE-') === 0) {
+    throw new Error('Gemini API key not set in the Apps Script code.');
+  }
+  const n = imagesB64.length;
+  const parts = [{
+    text:
+      'You will get ' + n + ' photos, each showing one vehicle seen from a car ' +
+      'dashboard camera in the United States. For each photo, in order, return:\n' +
+      '- plate: the license plate characters exactly as printed, uppercase, ' +
+      'letters and digits only. Use an empty string if no plate is visible or ' +
+      'you cannot read every character with reasonable confidence. Never guess.\n' +
+      '- plate_state: US state or province on the plate if legible, else empty.\n' +
+      '- make, model: best identification of the vehicle (e.g. "Toyota", "Camry"). ' +
+      'Empty string if you cannot tell.\n' +
+      '- color: one common color name (white, black, silver, gray, red, blue, ' +
+      'green, brown, beige, gold, orange, yellow, purple).\n' +
+      '- body_type: sedan, SUV, pickup, minivan, van, hatchback, coupe, wagon, ' +
+      'truck, bus, motorcycle, or other.\n' +
+      '- plate_confidence and vehicle_confidence: numbers from 0 to 1.\n' +
+      '- notes: anything important in a few words (e.g. "plate partly hidden"), or empty.\n' +
+      'If a photo shows several vehicles, describe the largest, most central one.'
+  }];
+  imagesB64.forEach((b64, i) => {
+    parts.push({ text: 'Photo ' + (i + 1) + ':' });
+    parts.push({ inline_data: { mime_type: 'image/jpeg', data: stripDataUrl_(b64) } });
+  });
+
+  const body = {
+    contents: [{ role: 'user', parts: parts }],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            photo: { type: 'INTEGER' },
+            plate: { type: 'STRING' },
+            plate_state: { type: 'STRING' },
+            make: { type: 'STRING' },
+            model: { type: 'STRING' },
+            color: { type: 'STRING' },
+            body_type: { type: 'STRING' },
+            plate_confidence: { type: 'NUMBER' },
+            vehicle_confidence: { type: 'NUMBER' },
+            notes: { type: 'STRING' }
+          },
+          required: ['photo', 'plate', 'make', 'model', 'color']
+        }
+      }
+    }
+  };
+
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+    encodeURIComponent(GEMINI_MODEL) + ':generateContent';
+  let res, code, text;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': GEMINI_API_KEY },
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    });
+    code = res.getResponseCode();
+    text = res.getContentText();
+    if (code === 200) break;
+    if (code === 429 || code >= 500) {
+      Utilities.sleep(Math.min(8000 * (attempt + 1), 25000));
+      continue;
+    }
+    throw new Error('Gemini error ' + code + ': ' + text.slice(0, 300));
+  }
+  if (code !== 200) {
+    const err = new Error('Gemini is busy or over its rate limit (' + code + '). Try again in a minute.');
+    err.retryAfter = 60;
+    throw err;
+  }
+
+  const data = JSON.parse(text);
+  const cand = data.candidates && data.candidates[0];
+  const out = cand && cand.content && cand.content.parts ?
+    cand.content.parts.map(p => p.text || '').join('') : '';
+  let arr;
+  try { arr = JSON.parse(out); } catch (e) { arr = []; }
+  if (!Array.isArray(arr)) arr = [];
+
+  // Line results up with photos by their "photo" number, falling back to order.
+  const byPhoto = new Array(n).fill(null);
+  arr.forEach((r, i) => {
+    const k = Number(r && r.photo) - 1;
+    if (k >= 0 && k < n && !byPhoto[k]) byPhoto[k] = r;
+    else if (i < n && !byPhoto[i]) byPhoto[i] = r;
+  });
+  return byPhoto.map(r => r || {});
+}
+
+/* ---------------- Sheet, Drive, helpers ---------------- */
+
+function getSheet_() {
+  const props = PropertiesService.getScriptProperties();
+  let id = props.getProperty('SHEET_ID');
+  let ss = null;
+  if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
+  if (!ss) {
+    ss = SpreadsheetApp.create(SHEET_NAME);
+    props.setProperty('SHEET_ID', ss.getId());
+  }
+  let sh = ss.getSheets()[0];
+  if (sh.getLastRow() === 0) {
+    sh.setName('Log');
+    sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.getRange('A:A').setNumberFormat('yyyy-mm-dd');
+    sh.getRange('B:B').setNumberFormat('@'); // keep times as typed
+    sh.getRange('C:C').setNumberFormat('@'); // keep plates like 0123ABC as text
+  }
+  return sh;
+}
+
+function platesForTrip_(sheet, tripId) {
+  const set = new Set();
+  const last = sheet.getLastRow();
+  if (last < 2) return set;
+  const from = Math.max(2, last - 3000);
+  const plates = sheet.getRange(from, COL['Plate'] + 1, last - from + 1, 1).getValues();
+  const trips = sheet.getRange(from, COL['Trip ID'] + 1, last - from + 1, 1).getValues();
+  for (let i = 0; i < plates.length; i++) {
+    if (String(trips[i][0]) === tripId && plates[i][0] && plates[i][0] !== 'UNREADABLE') {
+      set.add(String(plates[i][0]));
+    }
+  }
+  return set;
+}
+
+function getTripFolder_(tripId) {
+  const props = PropertiesService.getScriptProperties();
+  let root = null;
+  const rootId = props.getProperty('FOLDER_ID');
+  if (rootId) { try { root = DriveApp.getFolderById(rootId); } catch (e) { root = null; } }
+  if (!root) {
+    root = DriveApp.createFolder(FOLDER_NAME);
+    props.setProperty('FOLDER_ID', root.getId());
+  }
+  const it = root.getFoldersByName(tripId);
+  return it.hasNext() ? it.next() : root.createFolder(tripId);
+}
+
+function savePhoto_(tripId, item, plate) {
+  const folder = getTripFolder_(tripId);
+  const name = [item.date, String(item.time || '').replace(/:/g, ''), plate || 'unreadable']
+    .filter(Boolean).join('_') + '.jpg';
+  const blob = Utilities.newBlob(Utilities.base64Decode(stripDataUrl_(item.image)), 'image/jpeg', name);
+  return folder.createFile(blob).getUrl();
+}
+
+function checkToken_(token) {
+  if (APP_TOKEN.indexOf('CHANGE-ME') === 0) throw new Error('Set APP_TOKEN in the Apps Script code first.');
+  if (String(token) !== APP_TOKEN) throw new Error('Wrong passphrase.');
+}
+
+function normalizePlate_(p) { return String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); }
+function clean_(s) { return String(s || '').replace(/^[=+\-@]+/, '').trim().slice(0, 80); }
+function num_(x) { const v = Number(x); return x === null || x === '' || x === undefined || !isFinite(v) ? null : Math.round(v * 1e6) / 1e6; }
+function conf_(x) { const v = Number(x); return isFinite(v) && x !== '' && x !== null && x !== undefined ? Math.round(Math.max(0, Math.min(1, v)) * 100) / 100 : ''; }
+function stripDataUrl_(s) { return String(s || '').replace(/^data:[^,]*,/, ''); }
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Run this once from the editor (select "authorize" and press Run) to grant
+// access to Sheets, Drive and outside requests before deploying.
+function authorize() {
+  const sh = getSheet_();
+  getTripFolder_('test-folder').setTrashed(true);
+  UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });
+  Logger.log('Ready. Your sheet: ' + sh.getParent().getUrl());
+}
+</script>
+
+<script type="module">
+{
+/* ---------- constants ---------- */
+const MP_VER = '1.3.0';
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite';
+const VEHICLES = ['car', 'truck', 'bus', 'motorcycle'];
+const DETECT_EVERY_MS = 110;     // ~9 detections per second
+const TRACK_TIMEOUT_MS = 1300;   // a vehicle is "gone" after this long unseen
+const MIN_HITS = 3;              // frames a vehicle must appear in before it counts
+const BATCH = 5;                 // photos per upload request
+const CROP_MAX = 1280;           // longest side of saved photo, px
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const localDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const localTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- settings ---------- */
+const DEFAULTS = { url: '', token: '', minSize: 10, logUnreadable: false, showBoxes: true, sheetUrl: '' };
+let S = { ...DEFAULTS };
+try { S = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('vlog.settings') || '{}') }; } catch (e) {}
+const saveS = () => { try { localStorage.setItem('vlog.settings', JSON.stringify(S)); } catch (e) {} };
+
+/* ---------- storage (IndexedDB) ---------- */
+const DB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('vehicle-log', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'key', autoIncrement: true });
+      r.onsuccess = () => { this.db = r.result; res(this.db); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('items', mode);
+      const out = fn(t.objectStore('items'));
+      t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
+      t.onerror = () => rej(t.error);
+    });
+  },
+  add(item) { return this.tx('readwrite', s => s.add(item)); },
+  all() { return this.tx('readonly', s => s.getAll()); },
+  count() { return this.tx('readonly', s => s.count()); },
+  del(key) { return this.tx('readwrite', s => s.delete(key)); }
+};
+
+/* ---------- navigation ---------- */
+function show(id) {
+  for (const s of ['home', 'trip', 'upload', 'setup']) $(s).classList.toggle('hide', s !== id);
+  if (id === 'home') refreshHome();
+  if (id === 'setup') fillSetup();
+  window.scrollTo(0, 0);
+}
+document.addEventListener('click', e => {
+  const go = e.target.closest('[data-go]');
+  if (go) show(go.dataset.go);
+});
+
+async function refreshHome() {
+  const ready = !!(S.url && S.token);
+  $('setupNag').classList.toggle('hide', ready);
+  $('connDot').className = 'dot ' + (S.sheetUrl ? 'ok' : ready ? 'warn' : 'bad');
+  $('connText').textContent = S.sheetUrl ? 'Connected to your Google Sheet' : ready ? 'Set up, not tested yet' : 'Not connected';
+  $('sheetLink').classList.toggle('hide', !S.sheetUrl);
+  if (S.sheetUrl) $('sheetLink').href = S.sheetUrl;
+  let n = 0;
+  try { n = await DB.count(); } catch (e) {}
+  $('pendingCount').textContent = n;
+  $('pendingCard').classList.toggle('hide', n === 0);
+  $('uploadBtn').disabled = !ready;
+}
+
+/* ---------- setup screen ---------- */
+const backendCode = $('backendCode').textContent.trim();
+$('codeBox').value = backendCode;
+
+function fillSetup() {
+  $('url').value = S.url; $('token').value = S.token;
+  $('minSize').value = S.minSize; $('logUnreadable').checked = S.logUnreadable; $('showBoxes').checked = S.showBoxes;
+}
+$('copyCode').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(backendCode); $('copyCode').textContent = 'Copied ✓'; }
+  catch (e) { $('codeBox').classList.remove('hide'); $('codeBox').select(); $('copyCode').textContent = 'Select & copy below'; }
+  setTimeout(() => { $('copyCode').textContent = 'Copy code'; }, 2500);
+});
+$('showCode').addEventListener('click', () => $('codeBox').classList.toggle('hide'));
+$('saveSettings').addEventListener('click', () => {
+  S.minSize = Math.max(4, Math.min(40, Number($('minSize').value) || 10));
+  S.logUnreadable = $('logUnreadable').checked; S.showBoxes = $('showBoxes').checked;
+  saveS(); $('savedNote').textContent = 'Saved ✓'; setTimeout(() => { $('savedNote').textContent = ''; }, 2000);
+});
+$('testBtn').addEventListener('click', async () => {
+  const url = $('url').value.trim(), token = $('token').value;
+  const out = $('testOut');
+  if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) { out.textContent = 'That doesn\'t look like an Apps Script Web app URL. It should start with https://script.google.com/macros/s/ and end with /exec.'; return; }
+  S.url = url; S.token = token; S.sheetUrl = ''; saveS();
+  out.textContent = 'Testing… the first test can take 10–20 seconds while your sheet is created.';
+  try {
+    const r = await fetch(url + '?token=' + encodeURIComponent(token));
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    S.sheetUrl = j.sheetUrl; saveS();
+    out.innerHTML = '';
+    const a = document.createElement('a'); a.href = j.sheetUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open your Vehicle Log sheet';
+    out.append('Connected ✓ ', a);
+    if (!j.geminiKeySet) out.append(' — but the Gemini key is still missing in the script.');
+  } catch (e) {
+    out.textContent = 'Couldn\'t connect: ' + (e.message || e) + '. Check that access is set to "Anyone", the URL ends in /exec, and the passphrase matches.';
+  }
+});
+
+/* ---------- detector ---------- */
+let detector = null;
+async function loadDetector() {
+  if (detector) return detector;
+  const { ObjectDetector, FilesetResolver } = await import(`${MP_URL}/vision_bundle.mjs`);
+  const files = await FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
+  const opts = d => ({
+    baseOptions: { modelAssetPath: MODEL_URL, delegate: d },
+    runningMode: 'VIDEO', scoreThreshold: 0.35, maxResults: 12, categoryAllowlist: VEHICLES
+  });
+  try { detector = await ObjectDetector.createFromOptions(files, opts('GPU')); }
+  catch (e) { detector = await ObjectDetector.createFromOptions(files, opts('CPU')); }
+  return detector;
+}
+
+/* ---------- tracker ---------- */
+function iou(a, b) {
+  const x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.w, b.x + b.w), y2 = Math.min(a.y + a.h, b.y + b.h);
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const u = a.w * a.h + b.w * b.h - inter;
+  return u > 0 ? inter / u : 0;
+}
+function closeEnough(a, b) {
+  const dx = (a.x + a.w / 2) - (b.x + b.w / 2), dy = (a.y + a.h / 2) - (b.y + b.h / 2);
+  const r = (b.w * b.h) / (a.w * a.h || 1);
+  return Math.hypot(dx, dy) < 0.5 * Math.max(a.w, a.h) && r > 0.55 && r < 1.8;
+}
+class Tracker {
+  constructor() { this.tracks = []; this.next = 1; }
+  // dets: [{x,y,w,h,label,score}] in video pixels. Returns tracks finished this step.
+  step(dets, now) {
+    const free = new Set(this.tracks);
+    dets.sort((a, b) => b.w * b.h - a.w * a.h);
+    for (const d of dets) {
+      let best = null, bestV = 0;
+      for (const t of free) { const v = iou(t.box, d); if (v > bestV) { bestV = v; best = t; } }
+      if (!(best && bestV >= 0.25)) {
+        best = null;
+        for (const t of free) if (closeEnough(t.box, d)) { best = t; break; }
+      }
+      if (best) {
+        free.delete(best);
+        best.box = d; best.last = now; best.hits++; best.label = d.label; best.score = Math.max(best.score, d.score);
+        d.track = best;
+      } else {
+        const t = { id: this.next++, box: d, first: now, last: now, hits: 1, label: d.label, score: d.score, best: null, lastCap: 0 };
+        this.tracks.push(t); d.track = t;
+      }
+    }
+    const done = this.tracks.filter(t => now - t.last > TRACK_TIMEOUT_MS);
+    this.tracks = this.tracks.filter(t => now - t.last <= TRACK_TIMEOUT_MS);
+    return done;
+  }
+  flush() { const all = this.tracks; this.tracks = []; return all; }
+}
+
+/* ---------- photo capture ---------- */
+const small = document.createElement('canvas');
+const sctx = small.getContext('2d', { willReadFrequently: true });
+function sharpness(video, b) {
+  const w = 96, h = Math.max(24, Math.round(96 * b.h / b.w));
+  small.width = w; small.height = h;
+  sctx.drawImage(video, b.x, b.y, b.w, b.h, 0, 0, w, h);
+  const px = sctx.getImageData(0, 0, w, h).data;
+  let sum = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = (y * w + x) * 4;
+    const g = px[i] * .3 + px[i + 1] * .59 + px[i + 2] * .11;
+    const gx = px[i + 4] * .3 + px[i + 5] * .59 + px[i + 6] * .11;
+    const gy = px[i + w * 4] * .3 + px[i + w * 4 + 1] * .59 + px[i + w * 4 + 2] * .11;
+    sum += Math.abs(gx - g) + Math.abs(gy - g); n++;
+  }
+  return n ? sum / n : 0;
+}
+function cropBlob(video, b) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const padX = b.w * 0.06, padY = b.h * 0.06;
+  const x = Math.max(0, b.x - padX), y = Math.max(0, b.y - padY);
+  const w = Math.min(vw - x, b.w + 2 * padX), h = Math.min(vh - y, b.h + 2 * padY);
+  const k = Math.min(1, CROP_MAX / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(video, x, y, w, h, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.88));
+}
+function maybeCapture(video, t, now) {
+  const b = t.box, vw = video.videoWidth, vh = video.videoHeight;
+  if (b.w < vw * S.minSize / 100) return;                    // too far away
+  const m = vw * 0.01;
+  if (b.x < m || b.y < m || b.x + b.w > vw - m || b.y + b.h > vh - m) return; // cut off by frame edge
+  if (now - t.lastCap < 350) return;
+  const q = b.w * b.h * Math.sqrt(sharpness(video, b) + 1);
+  if (t.best && q < t.best.q * 1.1) return;
+  t.lastCap = now;
+  const fix = gps.fix, when = new Date();
+  const entry = { q, when, lat: fix?.lat ?? null, lon: fix?.lon ?? null, acc: fix?.acc ?? null, blob: null };
+  t.best = entry;
+  cropBlob(video, b).then(blob => { entry.blob = blob; });
+}
+
+/* ---------- GPS & wake lock ---------- */
+const gps = { id: null, fix: null };
+function startGps() {
+  if (!navigator.geolocation) { setGps('bad', 'No GPS'); return; }
+  gps.id = navigator.geolocation.watchPosition(p => {
+    gps.fix = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
+    setGps(p.coords.accuracy < 30 ? 'ok' : 'warn', `GPS ±${Math.round(p.coords.accuracy)} m`);
+  }, err => setGps('bad', err.code === 1 ? 'GPS blocked' : 'No GPS fix'),
+  { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+function setGps(cls, txt) { $('gpsDot').className = 'dot ' + cls; $('gpsText').textContent = txt; }
+let wake = null;
+async function keepAwake() {
+  try { wake = await navigator.wakeLock?.request('screen'); } catch (e) { wake = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && trip) keepAwake();
+});
+
+/* ---------- trip ---------- */
+let trip = null;
+const video = $('video'), overlay = $('overlay'), octx = overlay.getContext('2d');
+
+async function startTrip() {
+  if (!S.url || !S.token) { show('setup'); return; }
+  show('trip');
+  $('tripMsg').classList.remove('hide');
+  $('tripMsg').textContent = 'Starting camera…';
+  $('thumbs').innerHTML = ''; $('savedCount').textContent = '0'; setGps('', 'GPS…');
+  const now = new Date();
+  trip = {
+    id: `T${localDate(now).replace(/-/g, '')}-${pad(now.getHours())}${pad(now.getMinutes())}`,
+    start: Date.now(), saved: 0, tracker: new Tracker(), stream: null, running: true, lastDetect: 0, pending: []
+  };
+  try {
+    trip.stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }
+    });
+  } catch (e) {
+    $('tripMsg').textContent = 'Camera blocked. Allow camera access for this site in Chrome settings, then try again.';
+    trip.running = false; return;
+  }
+  video.srcObject = trip.stream;
+  await video.play().catch(() => {});
+  setupZoom(trip.stream.getVideoTracks()[0]);
+  startGps(); keepAwake();
+  $('tripMsg').textContent = 'Loading vehicle detector… (first time takes a few seconds)';
+  try { await loadDetector(); }
+  catch (e) { $('tripMsg').textContent = 'Couldn\'t load the detector. Check your connection and try again.'; return; }
+  if (!trip || !trip.running) return;
+  $('tripMsg').classList.add('hide');
+  trip.timer = setInterval(() => {
+    const s = Math.floor((Date.now() - trip.start) / 1000);
+    $('timer').textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`;
+  }, 1000);
+  requestAnimationFrame(loop);
+}
+
+function setupZoom(track) {
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  if (!caps.zoom) { $('zoomBox').classList.add('hide'); return; }
+  const z = $('zoom');
+  z.min = caps.zoom.min; z.max = Math.min(caps.zoom.max, 5); z.step = caps.zoom.step || 0.1;
+  z.value = track.getSettings().zoom || caps.zoom.min;
+  z.oninput = () => track.applyConstraints({ advanced: [{ zoom: Number(z.value) }] }).catch(() => {});
+  $('zoomBox').classList.remove('hide');
+}
+
+function loop() {
+  if (!trip || !trip.running) return;
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  if (now - trip.lastDetect < DETECT_EVERY_MS || video.readyState < 2 || !video.videoWidth) return;
+  trip.lastDetect = now;
+  let res;
+  try { res = detector.detectForVideo(video, now); } catch (e) { return; }
+  const dets = (res.detections || []).filter(d => d.boundingBox).map(d => ({
+    x: d.boundingBox.originX, y: d.boundingBox.originY, w: d.boundingBox.width, h: d.boundingBox.height,
+    label: d.categories[0]?.categoryName || 'vehicle', score: d.categories[0]?.score || 0
+  }));
+  const finished = trip.tracker.step(dets, now);
+  for (const d of dets) maybeCapture(video, d.track, now);
+  for (const t of finished) keep(t);
+  draw(dets);
+}
+
+function draw(dets) {
+  if (overlay.width !== video.videoWidth) { overlay.width = video.videoWidth; overlay.height = video.videoHeight; }
+  octx.clearRect(0, 0, overlay.width, overlay.height);
+  if (!S.showBoxes) return;
+  const minW = video.videoWidth * S.minSize / 100;
+  octx.lineWidth = Math.max(3, overlay.width / 400);
+  octx.font = `bold ${Math.round(overlay.width / 50)}px system-ui`;
+  for (const d of dets) {
+    const near = d.w >= minW;
+    octx.strokeStyle = d.track.best ? '#3ecf8e' : near ? '#ffcc00' : 'rgba(255,255,255,.35)';
+    octx.strokeRect(d.x, d.y, d.w, d.h);
+    if (near) { octx.fillStyle = octx.strokeStyle; octx.fillText(d.track.best ? '✓' : d.label, d.x + 6, d.y - 8); }
+  }
+}
+
+// A finished track becomes a saved vehicle if we saw it enough and got a photo.
+function keep(t, minHits = MIN_HITS) {
+  if (t.hits < minHits || !t.best) return;
+  const b = t.best;
+  const tr = trip;
+  const p = (async () => {
+    for (let i = 0; i < 20 && !b.blob; i++) await sleep(50); // photo may still be encoding
+    if (!b.blob) return;
+    await DB.add({
+      tripId: tr.id, date: localDate(b.when), time: localTime(b.when),
+      lat: b.lat, lon: b.lon, acc: b.acc, label: t.label, score: t.score, blob: b.blob
+    });
+    tr.saved++;
+    $('savedCount').textContent = tr.saved;
+    const img = document.createElement('img');
+    img.alt = 'Saved vehicle'; img.src = URL.createObjectURL(b.blob);
+    $('thumbs').prepend(img);
+    while ($('thumbs').children.length > 12) { URL.revokeObjectURL($('thumbs').lastChild.src); $('thumbs').lastChild.remove(); }
+  })().catch(() => {});
+  tr.pending.push(p);
+}
+
+let endArmed = 0;
+$('endBtn').addEventListener('click', async () => {
+  if (Date.now() - endArmed > 3000) {
+    endArmed = Date.now(); $('endBtn').textContent = 'Tap to confirm';
+    setTimeout(() => { if (Date.now() - endArmed >= 3000) $('endBtn').textContent = 'End trip'; }, 3100);
+    return;
+  }
+  $('endBtn').textContent = 'End trip';
+  await endTrip();
+});
+
+async function endTrip() {
+  if (!trip) return;
+  trip.running = false;
+  for (const t of trip.tracker.flush()) keep(t, 2);
+  await Promise.all(trip.pending);
+  clearInterval(trip.timer);
+  trip.stream?.getTracks().forEach(t => t.stop());
+  video.srcObject = null;
+  if (gps.id !== null) navigator.geolocation.clearWatch(gps.id);
+  gps.id = null;
+  try { await wake?.release(); } catch (e) {}
+  wake = null;
+  $('thumbs').querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src));
+  trip = null;
+  uploadAll();
+}
+
+/* ---------- upload ---------- */
+function blobToB64(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1]);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+let uploading = false;
+async function uploadAll() {
+  if (uploading) return;
+  uploading = true;
+  show('upload');
+  const tally = { logged: 0, duplicate: 0, unread: 0 };
+  const setTally = () => { $('sumLogged').textContent = tally.logged; $('sumDup').textContent = tally.duplicate; $('sumUnread').textContent = tally.unread; };
+  setTally();
+  $('upErr').classList.add('hide'); $('upRetry').classList.add('hide'); $('upSheet').classList.add('hide');
+  $('upTitle').textContent = 'Saving trip to your sheet…';
+  $('upSub').textContent = 'Reading plates and identifying vehicles. Keep the app open.';
+  let items = [];
+  try { items = await DB.all(); } catch (e) {}
+  const total = items.length;
+  let done = 0;
+  const prog = () => { $('upBar').style.width = (total ? 100 * done / total : 100) + '%'; $('upCount').textContent = `${done} of ${total} vehicles processed`; };
+  prog();
+  try {
+    if (!S.url || !S.token) throw new Error('The app isn\'t connected to your Google account yet. Open Setup.');
+    // group by trip so each request carries one trip ID
+    const trips = {};
+    for (const it of items) (trips[it.tripId] = trips[it.tripId] || []).push(it);
+    for (const [tripId, list] of Object.entries(trips)) {
+      for (let i = 0; i < list.length; i += BATCH) {
+        const batch = list.slice(i, i + BATCH);
+        const payload = {
+          token: S.token, tripId, logUnreadable: S.logUnreadable,
+          items: await Promise.all(batch.map(async it => ({
+            id: it.key, date: it.date, time: it.time, lat: it.lat, lon: it.lon, acc: it.acc, label: it.label,
+            image: await blobToB64(it.blob)
+          })))
+        };
+        let j = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          let r;
+          try { r = await fetch(S.url, { method: 'POST', body: JSON.stringify(payload) }); }
+          catch (e) { throw new Error('No connection. Your vehicles are still saved on this phone.'); }
+          j = await r.json().catch(() => ({ ok: false, error: 'Unexpected reply from your script (HTTP ' + r.status + ').' }));
+          if (j.ok || !j.retryAfter) break;
+          $('upSub').textContent = `Gemini is busy. Waiting ${j.retryAfter} seconds, then retrying…`;
+          await sleep(j.retryAfter * 1000);
+          $('upSub').textContent = 'Reading plates and identifying vehicles. Keep the app open.';
+        }
+        if (!j.ok) throw new Error(j.error || 'Upload failed.');
+        for (const r of j.results || []) {
+          if (r.status === 'logged') tally.logged++;
+          else if (r.status === 'duplicate') tally.duplicate++;
+          else tally.unread++;
+          await DB.del(r.id);
+        }
+        done += batch.length; prog(); setTally();
+      }
+    }
+    $('upTitle').textContent = total ? 'Trip saved ✓' : 'Nothing to upload';
+    $('upSub').textContent = total ? 'Your rows are in the sheet, with photos in Drive.' : 'No vehicles were captured on this trip. Try lowering "Smallest vehicle to capture" in settings.';
+    if (S.sheetUrl) { $('upSheet').href = S.sheetUrl; $('upSheet').classList.remove('hide'); }
+  } catch (e) {
+    $('upTitle').textContent = 'Not finished yet';
+    $('upSub').textContent = 'Everything not yet uploaded is still saved on this phone.';
+    $('upErr').textContent = e.message || String(e);
+    $('upErr').classList.remove('hide'); $('upRetry').classList.remove('hide');
+  } finally {
+    uploading = false;
+  }
+}
+$('upRetry').addEventListener('click', uploadAll);
+$('upDone').addEventListener('click', () => show('home'));
+$('uploadBtn').addEventListener('click', uploadAll);
+$('startBtn').addEventListener('click', startTrip);
+
+// Warm up the detector download in the background so trips start quickly.
+if (S.url) setTimeout(() => loadDetector().catch(() => {}), 1500);
+show('home');
+}
+</script>
+</body>
+</html>
